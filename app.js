@@ -25,8 +25,12 @@ const DEFAULT = {
   rf:{q:"",interest:"",cat:"",sensory:"",grade:"",time:"",cost:""},
   tk:{q:"",interest:""},
   myTokens:[], hiddenTokens:[],
-  board:newBoard(), boards:{}, current:""
+  board:newBoard(), boards:{}, current:"",
+  saveMode:"device", sheetUrl:"", updatedAt:0
 };
+// What goes to the sheet (search filters and the open tab stay on each device).
+const SYNC_KEYS = ["title","pin","showStatus","showCautions","myTokens","board","boards","current"];
+const pick = o => { const r = {}; SYNC_KEYS.forEach(k => r[k] = o[k]); return r; };
 function newBoard(){ return {type:"token",title:"",tokenSet:"Stars (generic)",mix:[],count:5,copies:"auto",first:"",firstImg:"",items:[]}; }
 let S;
 try { S = Object.assign(structuredClone(DEFAULT), JSON.parse(localStorage.getItem(KEY) || "{}")); }
@@ -37,9 +41,59 @@ function save(){
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     if (S.current && S.boards[S.current]) S.boards[S.current] = structuredClone(S.board);
+    const snap = JSON.stringify(pick(S));
+    const changed = snap !== lastSynced;
+    if (changed) S.updatedAt = Date.now();
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){}
+    if (changed && S.saveMode === "sheet" && S.sheetUrl) schedulePush();
   }, 250);
 }
+
+/* ---------- Google Sheet sync (optional) ---------- */
+let lastSynced = JSON.stringify(pick(S)), pushT, syncing = false;
+function syncMsg(text, cls){
+  const el = $("#syncStatus"); if (el){ el.textContent = text; el.className = "small-text " + (cls || ""); }
+  const dot = $("#syncDot"); if (dot) dot.textContent = S.saveMode === "sheet" && S.sheetUrl ? text : "";
+}
+function schedulePush(){ clearTimeout(pushT); syncMsg("Saving to sheet..."); pushT = setTimeout(push, 1200); }
+async function push(){
+  if (S.saveMode !== "sheet" || !S.sheetUrl) return;
+  const body = JSON.stringify({updatedAt:S.updatedAt, data:pick(S)});
+  try {
+    const res = await fetch(S.sheetUrl, {method:"POST", body}); // plain text body keeps Google happy
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error || "Sheet said no");
+    lastSynced = JSON.stringify(pick(S));
+    if (j.kept === "sheet" && j.data){ apply(j.data, j.updatedAt); syncMsg("Got newer changes from the sheet", "ok"); }
+    else syncMsg("Saved to sheet", "ok");
+  } catch(e){ syncMsg("Couldn't reach the sheet. Changes are kept on this device and will save when it's back.", "err"); }
+}
+async function pull(quiet){
+  if (S.saveMode !== "sheet" || !S.sheetUrl || syncing) return false;
+  syncing = true;
+  try {
+    const res = await fetch(S.sheetUrl + (S.sheetUrl.includes("?") ? "&" : "?") + "t=" + Date.now());
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error || "Sheet said no");
+    if (j.data && j.updatedAt > S.updatedAt){ apply(j.data, j.updatedAt); syncMsg("Up to date with sheet", "ok"); }
+    else if (!j.data || j.updatedAt < S.updatedAt){ await push(); }
+    else syncMsg("Up to date with sheet", "ok");
+    return true;
+  } catch(e){
+    if (!quiet) syncMsg("Couldn't reach that link. Check that it ends in /exec and was deployed with access set to Anyone.", "err");
+    return false;
+  } finally { syncing = false; }
+}
+function apply(data, updatedAt){
+  SYNC_KEYS.forEach(k => { if (data[k] !== undefined) S[k] = data[k]; });
+  S.board = Object.assign(newBoard(), S.board);
+  S.updatedAt = updatedAt;
+  lastSynced = JSON.stringify(pick(S));
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){}
+  if ($("#screen") && $("#screen").hidden) boot();
+}
+// When you come back to the site (or switch from phone to computer), grab the latest.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull(true); });
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(t._h); t._h=setTimeout(()=>t.hidden=true,1800); }
 
 function allTokens(){ return BASE_TOKENS.concat(S.myTokens.map(t => Object.assign({set:"My tokens",interest:"Any"},t))); }
@@ -378,7 +432,26 @@ $("#pinCancel").onclick = () => $("#pinModal").hidden = true;
 /* ---------- Settings ---------- */
 $("#settingsBtn").onclick = () => {
   $("#setPin").value = S.pin; $("#setStatus").checked = S.showStatus; $("#setCautions").checked = S.showCautions;
+  $("#setModeDevice").checked = S.saveMode !== "sheet"; $("#setModeSheet").checked = S.saveMode === "sheet";
+  $("#setSheetUrl").value = S.sheetUrl; $("#sheetBox").hidden = S.saveMode !== "sheet";
+  if (S.saveMode !== "sheet") syncMsg("Saving on this device as you go.");
   $("#settingsModal").hidden = false;
+};
+document.querySelectorAll('input[name="saveMode"]').forEach(r => r.onchange = () => {
+  const sheet = $("#setModeSheet").checked;
+  $("#sheetBox").hidden = !sheet;
+  if (!sheet){ S.saveMode = "device"; save(); syncMsg("Saving on this device as you go."); }
+  else if (S.sheetUrl){ S.saveMode = "sheet"; save(); pull(); }
+  else syncMsg("Paste your sheet's link, then tap Connect.");
+});
+$("#setConnect").onclick = async () => {
+  const url = $("#setSheetUrl").value.trim();
+  if (!/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec/.test(url)){ syncMsg("That link should start with https://script.google.com/ and end in /exec", "err"); return; }
+  const prevMode = S.saveMode, prevUrl = S.sheetUrl;
+  S.saveMode = "sheet"; S.sheetUrl = url; syncMsg("Connecting...");
+  const ok = await pull(false);
+  if (!ok){ S.saveMode = prevMode; S.sheetUrl = prevUrl; }
+  save();
 };
 $("#setPin").oninput = e => { S.pin = e.target.value.replace(/\D/g,""); e.target.value = S.pin; save(); };
 $("#setStatus").onchange = e => { S.showStatus = e.target.checked; save(); renderRf(); };
@@ -395,8 +468,9 @@ $("#setImport").onchange = e => {
   f.text().then(t => { S = Object.assign(structuredClone(DEFAULT), JSON.parse(t)); save(); boot(); toast("Loaded"); }).catch(() => toast("That file didn't load"));
 };
 $("#setReset").onclick = () => {
-  if (!confirm("Start fresh? This clears saved boards, your tokens and settings on this device.")) return;
-  S = structuredClone(DEFAULT); try { localStorage.removeItem(KEY); } catch(e){} boot(); $("#settingsModal").hidden = true;
+  if (!confirm("Start fresh? This clears saved boards, your tokens and settings" + (S.saveMode === "sheet" ? " here and in your connected sheet." : " on this device."))) return;
+  const keep = {saveMode:S.saveMode, sheetUrl:S.sheetUrl};
+  S = Object.assign(structuredClone(DEFAULT), keep); try { localStorage.removeItem(KEY); } catch(e){} boot(); save(); $("#settingsModal").hidden = true;
 };
 
 /* ---------- start ---------- */
@@ -407,4 +481,5 @@ function boot(){
 // re-render tab content that depends on the board when switching
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "reinforcers") renderRf(); if (b.dataset.tab === "tokens") renderTk(); }));
 boot();
+if (S.saveMode === "sheet" && S.sheetUrl){ syncMsg("Checking sheet..."); pull(true).then(ok => { if (!ok) syncMsg("Offline: using this device's copy", "err"); }); }
 })();

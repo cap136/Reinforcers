@@ -147,6 +147,11 @@ details p{margin:6px 0 0;font-size:13px}
 .modal-box label.check{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}
 .modal-box input{border:1px solid var(--line);border-radius:8px;padding:8px}
 .btn.file{display:inline-block}
+.savechoice{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;margin:0}
+.savechoice legend{font-size:13px;color:var(--muted);padding:0 4px}
+#sheetBox{display:flex;flex-direction:column;gap:8px}#sheetBox[hidden]{display:none}
+#syncStatus.ok{color:#1e7a3c}#syncStatus.err{color:#a33}
+.syncdot{font-size:12px;color:#cfe2ec;margin-left:4px}
 .pin-box{align-items:center;width:300px}
 .pin-dots{display:flex;gap:10px;height:16px}
 .pin-dots span{width:14px;height:14px;border-radius:50%;border:2px solid var(--brand)}

@@ -9,6 +9,7 @@
 <body>
 <header class="top">
   <div class="brand" id="siteTitle" contenteditable="true" spellcheck="false" title="Tap to rename">Reinforcers</div>
+  <span class="syncdot" id="syncDot"></span>
   <nav class="tabs" role="tablist">
     <button data-tab="reinforcers" class="tab">Reinforcers</button>
     <button data-tab="tokens" class="tab">Tokens</button>
@@ -159,7 +160,18 @@
     </label>
     <label class="check"><input type="checkbox" id="setStatus"> Show "Need to Buy / Need to Make" labels</label>
     <label class="check"><input type="checkbox" id="setCautions"> Show cautions on cards</label>
-    <p class="muted small-text">Everything you change saves on this device as you go.</p>
+    <fieldset class="savechoice">
+      <legend>Where to save your boards, tokens and settings</legend>
+      <label class="check"><input type="radio" name="saveMode" value="device" id="setModeDevice"> This device only <span class="muted">(no setup)</span></label>
+      <label class="check"><input type="radio" name="saveMode" value="sheet" id="setModeSheet"> Sync to my Google Sheet <span class="muted">(phone and computer match)</span></label>
+      <div id="sheetBox" hidden>
+        <label>Your sheet's web app link (ends in /exec)
+          <input id="setSheetUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+        </label>
+        <div class="row"><button class="btn small primary" id="setConnect">Connect</button> <a href="setup.html" target="_blank" class="small-text">How to set up your sheet (5 min)</a></div>
+      </div>
+      <div class="small-text" id="syncStatus"></div>
+    </fieldset>
     <div class="actions">
       <button class="btn" id="setExport">Download my data</button>
       <label class="btn file">Load data<input type="file" id="setImport" accept=".json" hidden></label>
